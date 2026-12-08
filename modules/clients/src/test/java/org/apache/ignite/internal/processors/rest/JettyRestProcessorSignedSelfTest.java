@@ -20,10 +20,16 @@ package org.apache.ignite.internal.processors.rest;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.apache.ignite.configuration.IgniteConfiguration;
+import org.apache.ignite.internal.processors.rest.protocols.GridRestProtocolSignature;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.junit.Test;
 
@@ -73,7 +79,7 @@ public class JettyRestProcessorSignedSelfTest extends JettyRestProcessorAbstract
 
         conn = url.openConnection();
 
-        conn.setRequestProperty("X-Signature", signature());
+        conn.setRequestProperty("X-Signature", signature(url));
 
         conn.connect();
 
@@ -82,21 +88,48 @@ public class JettyRestProcessorSignedSelfTest extends JettyRestProcessorAbstract
 
     /** {@inheritDoc} */
     @Override protected String signature() throws Exception {
+        return null;
+    }
+
+    /** {@inheritDoc} */
+    @Override protected String signature(URL url) throws Exception {
         long ts = U.currentTimeMillis();
+        String nonce = UUID.randomUUID().toString();
+        String reqDigest = GridRestProtocolSignature.requestDigest("GET", url.getPath(), parameters(url));
+        Mac mac = Mac.getInstance("HmacSHA256");
 
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-1");
+        mac.init(new SecretKeySpec(REST_SECRET_KEY.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
 
-            String s = ts + ":" + REST_SECRET_KEY;
+        String payload = ts + "\n" + nonce + "\n" + reqDigest;
+        String hash = Base64.getEncoder().encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
 
-            md.update(s.getBytes());
+        return ts + ":" + nonce + ":" + hash;
+    }
 
-            String hash = Base64.getEncoder().encodeToString(md.digest());
+    /** Returns decoded URL parameters in servlet-compatible form. */
+    private static Map<String, String[]> parameters(URL url) throws Exception {
+        Map<String, String[]> params = new LinkedHashMap<>();
 
-            return ts + ":" + hash;
+        for (String pair : url.getQuery().split("&")) {
+            if (pair.isEmpty())
+                continue;
+
+            String[] parts = pair.split("=", 2);
+            String name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8.name());
+            String val = URLDecoder.decode(parts.length == 2 ? parts[1] : "", StandardCharsets.UTF_8.name());
+            String[] oldVals = params.get(name);
+
+            if (oldVals == null)
+                params.put(name, new String[] {val});
+            else {
+                String[] vals = new String[oldVals.length + 1];
+
+                System.arraycopy(oldVals, 0, vals, 0, oldVals.length);
+                vals[oldVals.length] = val;
+                params.put(name, vals);
+            }
         }
-        catch (NoSuchAlgorithmException e) {
-            throw new Exception("Failed to create authentication signature.", e);
-        }
+
+        return params;
     }
 }

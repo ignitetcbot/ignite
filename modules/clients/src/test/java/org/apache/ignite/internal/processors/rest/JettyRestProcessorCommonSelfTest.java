@@ -97,6 +97,15 @@ public abstract class JettyRestProcessorCommonSelfTest extends AbstractRestProce
     protected abstract String signature() throws Exception;
 
     /**
+     * @param url Request URL.
+     * @return Signature for the request URL.
+     * @throws Exception If failed.
+     */
+    protected String signature(URL url) throws Exception {
+        return signature();
+    }
+
+    /**
      * Execute REST command and return result.
      *
      * @param params Command parameters.
@@ -135,7 +144,7 @@ public abstract class JettyRestProcessorCommonSelfTest extends AbstractRestProce
     protected URLConnection openConnection(URL url) throws Exception {
         URLConnection conn = url.openConnection();
 
-        String signature = signature();
+        String signature = signature(url);
 
         if (signature != null)
             conn.setRequestProperty("X-Signature", signature);

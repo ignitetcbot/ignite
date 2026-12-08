@@ -37,12 +37,12 @@ import org.apache.ignite.internal.IgniteNodeAttributes;
 import org.apache.ignite.internal.processors.rest.GridRestProtocolHandler;
 import org.apache.ignite.internal.processors.rest.protocols.GridRestProtocolAdapter;
 import org.apache.ignite.internal.util.CommonUtils;
-import org.apache.ignite.internal.util.typedef.C1;
 import org.apache.ignite.internal.util.typedef.F;
 import org.apache.ignite.internal.util.typedef.X;
 import org.apache.ignite.internal.util.typedef.internal.A;
 import org.apache.ignite.internal.util.typedef.internal.S;
 import org.apache.ignite.internal.util.typedef.internal.U;
+import org.apache.ignite.lang.IgniteBiClosure;
 import org.apache.ignite.spi.IgniteSpiException;
 import org.eclipse.jetty.ee11.servlet.FilterHolder;
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
@@ -129,9 +129,9 @@ public class GridJettyRestProtocol extends GridRestProtocolAdapter {
             throw new IgniteCheckedException("Failed to resolve host to bind address: " + jettyHost, e);
         }
 
-        jettyHnd = new GridJettyRestHandler(hnd, new C1<String, Boolean>() {
-            @Override public Boolean apply(String tok) {
-                return F.isEmpty(secretKey) || authenticate(tok);
+        jettyHnd = new GridJettyRestHandler(hnd, new IgniteBiClosure<String, String, Boolean>() {
+            @Override public Boolean apply(String tok, String reqDigest) {
+                return F.isEmpty(secretKey) || authenticate(tok, reqDigest);
             }
         }, ctx);
 
