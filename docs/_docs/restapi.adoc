@@ -71,7 +71,7 @@ The following table describes the properties of `ConnectorConfiguration` that ar
 | Parameter Name | Description |Optional |Default Value
 
 |`setSecretKey(String)`
-|Defines secret key used for client authentication. When provided, client request must contain `HTTP header X-Signature` with the string "[1]:[2]", where [1] is timestamp in milliseconds and [2] is the Base64 encoded SHA1 hash of the secret key.
+|Defines the secret key used for client authentication. When provided, each request must contain an `X-Signature` HTTP header in the form `[timestamp]:[nonce]:[mac]`. The timestamp is milliseconds since the Unix epoch and must be within five minutes of the server clock. The nonce is a unique 16 to 128 character ASCII string containing only letters, digits, `_`, or `-`, and cannot be reused within that window. The MAC is Base64-encoded HMAC-SHA-256 using the secret key over `[timestamp]\n[nonce]\n[request-digest]`. The request digest is Base64-encoded SHA-256 over the HTTP method, normalized request path, and every decoded request parameter. Encode each value as its decimal UTF-8 byte length, a colon, and its UTF-8 bytes. Digest the method and path first, followed by each parameter name in sorted order, its decimal value count, and its values in request order. This format intentionally replaces the former SHA-1 signature, so clients using a configured secret key must be updated together with the server.
 |Yes
 |`null`
 

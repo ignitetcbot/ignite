@@ -53,6 +53,7 @@ import org.apache.ignite.internal.processors.cache.CacheConfigurationOverride;
 import org.apache.ignite.internal.processors.rest.GridRestCommand;
 import org.apache.ignite.internal.processors.rest.GridRestProtocolHandler;
 import org.apache.ignite.internal.processors.rest.GridRestResponse;
+import org.apache.ignite.internal.processors.rest.protocols.GridRestProtocolSignature;
 import org.apache.ignite.internal.processors.rest.request.DataStructuresRequest;
 import org.apache.ignite.internal.processors.rest.request.GridRestBaselineRequest;
 import org.apache.ignite.internal.processors.rest.request.GridRestCacheRequest;
@@ -67,11 +68,10 @@ import org.apache.ignite.internal.processors.rest.request.GridRestTopologyReques
 import org.apache.ignite.internal.processors.rest.request.GridRestWarmUpRequest;
 import org.apache.ignite.internal.processors.rest.request.RestQueryRequest;
 import org.apache.ignite.internal.processors.rest.request.RestUserActionRequest;
-import org.apache.ignite.internal.util.typedef.C1;
 import org.apache.ignite.internal.util.typedef.F;
 import org.apache.ignite.internal.util.typedef.internal.U;
+import org.apache.ignite.lang.IgniteBiClosure;
 import org.apache.ignite.lang.IgniteBiTuple;
-import org.apache.ignite.lang.IgniteClosure;
 import org.apache.ignite.lang.IgniteUuid;
 import org.apache.ignite.plugin.security.SecurityCredentials;
 import org.jetbrains.annotations.Nullable;
@@ -137,7 +137,7 @@ public class GridJettyRestHandler extends HttpServlet {
     private final IgniteLogger log;
 
     /** Authentication checker. */
-    private final IgniteClosure<String, Boolean> authChecker;
+    private final IgniteBiClosure<String, String, Boolean> authChecker;
 
     /** Request handlers. */
     private GridRestProtocolHandler hnd;
@@ -155,7 +155,11 @@ public class GridJettyRestHandler extends HttpServlet {
      * @param authChecker Authentication checking closure.
      * @param ctx Kernal context.
      */
-    GridJettyRestHandler(GridRestProtocolHandler hnd, C1<String, Boolean> authChecker, GridKernalContext ctx) {
+    GridJettyRestHandler(
+        GridRestProtocolHandler hnd,
+        IgniteBiClosure<String, String, Boolean> authChecker,
+        GridKernalContext ctx
+    ) {
         assert hnd != null;
         assert ctx != null;
 
@@ -298,7 +302,10 @@ public class GridJettyRestHandler extends HttpServlet {
             return;
         }
 
-        if (!authChecker.apply(req.getHeader("X-Signature"))) {
+        Map<String, String[]> rawParams = req.getParameterMap();
+        String reqDigest = GridRestProtocolSignature.requestDigest(req.getMethod(), req.getRequestURI(), rawParams);
+
+        if (!authChecker.apply(req.getHeader("X-Signature"), reqDigest)) {
             res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
 
             return;
@@ -306,7 +313,7 @@ public class GridJettyRestHandler extends HttpServlet {
 
         GridRestResponse cmdRes;
 
-        Map<String, String> params = parameters(req);
+        Map<String, String> params = parameters(rawParams);
 
         try {
             GridRestRequest cmdReq = createRequest(cmd, params, req);
@@ -864,12 +871,10 @@ public class GridJettyRestHandler extends HttpServlet {
     /**
      * Parses HTTP parameters in an appropriate format and return back map of values to predefined list of names.
      *
-     * @param req Request.
+     * @param params Request parameters.
      * @return Map of parsed parameters.
      */
-    private Map<String, String> parameters(ServletRequest req) {
-        Map<String, String[]> params = req.getParameterMap();
-
+    private Map<String, String> parameters(Map<String, String[]> params) {
         if (F.isEmpty(params))
             return Collections.emptyMap();
 

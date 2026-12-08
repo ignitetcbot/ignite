@@ -19,14 +19,10 @@ package org.apache.ignite.internal.processors.rest.protocols;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.nio.charset.Charset;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.StringTokenizer;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.ConnectorConfiguration;
@@ -41,9 +37,6 @@ import org.jetbrains.annotations.Nullable;
  * Abstract protocol adapter.
  */
 public abstract class GridRestProtocolAdapter implements GridRestProtocol {
-    /** UTF-8 charset. */
-    private static final Charset UTF_8 = Charset.forName("UTF-8");
-
     /** Context. */
     protected final GridKernalContext ctx;
 
@@ -52,6 +45,9 @@ public abstract class GridRestProtocolAdapter implements GridRestProtocol {
 
     /** Secret key. */
     protected final String secretKey;
+
+    /** REST signature validator. */
+    private final GridRestProtocolSignature signature;
 
     /** Host used by this protocol. */
     protected InetAddress host;
@@ -71,47 +67,31 @@ public abstract class GridRestProtocolAdapter implements GridRestProtocol {
         log = ctx.log(getClass());
 
         secretKey = ctx.config().getConnectorConfiguration().getSecretKey();
+        signature = F.isEmpty(secretKey) ? null : new GridRestProtocolSignature(secretKey);
     }
 
     /**
      * Authenticates current request.
      * <p>
-     * Token consists of 2 parts separated by semicolon:
+     * Token consists of 3 parts separated by colons:
      * <ol>
      *     <li>Timestamp (time in milliseconds)</li>
-     *     <li>Base64 encoded SHA1 hash of {1}:{secretKey}</li>
+     *     <li>Unique nonce</li>
+     *     <li>Base64 encoded HMAC-SHA-256 of the timestamp, nonce, and request digest</li>
      * </ol>
      *
      * @param tok Authentication token.
+     * @param reqDigest Request digest.
      * @return {@code true} if authentication info provided in request is correct.
      */
-    protected boolean authenticate(@Nullable String tok) {
+    protected boolean authenticate(@Nullable String tok, String reqDigest) {
         if (F.isEmpty(secretKey))
             return true;
 
-        if (F.isEmpty(tok))
-            return false;
-
-        StringTokenizer st = new StringTokenizer(tok, ":");
-
-        if (st.countTokens() != 2)
-            return false;
-
-        String ts = st.nextToken();
-        String hash = st.nextToken();
-
-        String s = ts + ':' + secretKey;
-
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-1");
-
-            md.update(s.getBytes(UTF_8));
-
-            String compHash = Base64.getEncoder().encodeToString(md.digest());
-
-            return hash.equalsIgnoreCase(compHash);
+            return signature.authenticate(tok, reqDigest, U.currentTimeMillis());
         }
-        catch (NoSuchAlgorithmException e) {
+        catch (GeneralSecurityException e) {
             U.error(log, "Failed to check authentication signature.", e);
         }
 
